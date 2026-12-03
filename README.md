@@ -34,3 +34,16 @@ licensed for redistribution.
 
 See [docs/data-pipeline.md](docs/data-pipeline.md) for architecture, schemas,
 validation behavior, storage layout, and access examples.
+
+## Quantitative research
+
+The numerical library is available under `quantedge.research`. It provides
+returns, volatility, correlation, trailing technical indicators, CAPM,
+statistical tests, and basic momentum/market/size factors. Install research
+dependencies with the project; install notebook tools with
+`python -m pip install -e ".[notebooks]"`.
+
+The five sample studies are in [notebooks/](notebooks/). Ingest historical
+prices first. See [docs/research-engine.md](docs/research-engine.md) for
+formulas, input conventions, benchmark requirements, factor limitations, and
+notebook instructions. No backtesting engine is included in this phase.
