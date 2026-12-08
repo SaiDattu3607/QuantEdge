@@ -68,3 +68,11 @@ It uses historical estimates and caller-provided assumptions; it does not
 provide or license NIFTY 50 data. See
 [docs/portfolio-engine.md](docs/portfolio-engine.md) for formulas,
 constraints, model assumptions, and examples.
+
+## Backend API
+
+The FastAPI backend provides authenticated market-data, project, strategy,
+backtest-job, and portfolio endpoints backed by SQLAlchemy. It uses PostgreSQL
+and Redis/Celery for deployment, with SQLite and mocked jobs for offline tests.
+See [docs/backend-api.md](docs/backend-api.md) for configuration, migrations,
+API usage, and service startup instructions.
