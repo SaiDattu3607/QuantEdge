@@ -46,4 +46,25 @@ dependencies with the project; install notebook tools with
 The five sample studies are in [notebooks/](notebooks/). Ingest historical
 prices first. See [docs/research-engine.md](docs/research-engine.md) for
 formulas, input conventions, benchmark requirements, factor limitations, and
-notebook instructions. No backtesting engine is included in this phase.
+notebook instructions.
+
+## Event-driven backtesting
+
+The independent daily-bar engine is available under `quantedge.backtesting`.
+It runs strategy callbacks in a spawned worker process, generates signals
+after a session close, and fills market orders no earlier than the next
+represented session's open. Install the development extra and run
+`python -m pytest` for the offline test suite. See
+[docs/backtesting-engine.md](docs/backtesting-engine.md) for the architecture,
+strategy API, execution assumptions, performance metrics, and worker-process
+security limitations.
+
+## Portfolio optimization and risk
+
+The portfolio library is available under `quantedge.portfolio` for equal and
+user-defined weights, long-only Markowitz optimization, CAPM estimates, risk
+measures, Monte Carlo scenarios, and comparison against a supplied benchmark.
+It uses historical estimates and caller-provided assumptions; it does not
+provide or license NIFTY 50 data. See
+[docs/portfolio-engine.md](docs/portfolio-engine.md) for formulas,
+constraints, model assumptions, and examples.
