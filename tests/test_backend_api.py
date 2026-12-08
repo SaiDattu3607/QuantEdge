@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
+import jwt
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -68,7 +70,7 @@ def auth(token: str) -> dict[str, str]:
 
 
 def test_registration_login_and_token_protection(backend) -> None:
-    client, _, _ = backend
+    client, session_factory, _ = backend
     unauthenticated = client.get("/projects")
     assert unauthenticated.status_code == 401
     assert unauthenticated.json()["error"]["code"] == "unauthorized"
@@ -85,6 +87,45 @@ def test_registration_login_and_token_protection(backend) -> None:
     )
     assert bad_login.status_code == 401
     assert bad_login.json()["error"]["code"] == "invalid_credentials"
+
+    from quantedge.backend.models import User
+    from quantedge.backend.services.authentication import password_hasher
+
+    with session_factory() as session:
+        user = session.query(User).filter_by(email="alice@example.com").one()
+        assert user.password_hash != "correct-horse-battery-42"
+        assert password_hasher.verify(
+            "correct-horse-battery-42", user.password_hash
+        )
+
+
+def test_invalid_and_expired_tokens_are_rejected(backend) -> None:
+    client, _, _ = backend
+    secret = "test-signing-key-with-at-least-32-characters"
+    expired = jwt.encode(
+        {
+            "sub": str(uuid4()),
+            "exp": datetime.now(timezone.utc) - timedelta(seconds=1),
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+    for token in ("not-a-jwt", expired):
+        response = client.get("/projects", headers=auth(token))
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_invalid_and_unknown_resource_ids_are_handled(backend) -> None:
+    client, _, _ = backend
+    token = register_and_login(client)
+
+    malformed = client.get("/backtests/not-a-uuid", headers=auth(token))
+    missing = client.get(f"/backtests/{uuid4()}", headers=auth(token))
+
+    assert malformed.status_code == 422
+    assert missing.status_code == 404
 
 
 def test_registration_validation_and_duplicate_account_error(backend) -> None:
@@ -103,6 +144,38 @@ def test_registration_validation_and_duplicate_account_error(backend) -> None:
     )
     assert duplicate.status_code == 409
     assert duplicate.json()["error"]["code"] == "email_in_use"
+
+
+def test_resource_names_must_not_be_blank(backend) -> None:
+    client, _, _ = backend
+    token = register_and_login(client)
+    headers = auth(token)
+
+    project = client.post("/projects", headers=headers, json={"name": "   "})
+    strategy = client.post(
+        "/strategies",
+        headers=headers,
+        json={"name": "   ", "identifier": "momentum", "version": "1.0"},
+    )
+    portfolio = client.post(
+        "/portfolios/optimize",
+        headers=headers,
+        json={
+            "name": "   ",
+            "symbols": ["RELIANCE.NS", "TCS.NS"],
+            "start_date": "2024-01-01",
+            "end_date": "2024-01-05",
+            "investment_capital": 1000,
+        },
+    )
+
+    assert project.status_code == 422
+    assert strategy.status_code == 422
+    assert portfolio.status_code == 422
+    assert all(
+        response.json()["error"]["code"] == "request_validation_failed"
+        for response in (project, strategy, portfolio)
+    )
 
 
 def test_project_authorization_and_strategy_trust_allowlist(backend) -> None:
@@ -357,6 +430,19 @@ def test_backtest_request_validation_and_queue_failure(backend) -> None:
     )
     assert invalid.status_code == 422
     assert invalid.json()["error"]["code"] == "request_validation_failed"
+    duplicate_aliases = client.post(
+        "/backtests",
+        headers=auth(token),
+        json={
+            "strategy_version_id": version_id,
+            "symbols": ["reliance", "RELIANCE.NS"],
+            "start_date": "2024-01-01",
+            "end_date": "2024-01-05",
+            "initial_capital": 10000,
+        },
+    )
+    assert duplicate_aliases.status_code == 422
+    assert duplicate_aliases.json()["error"]["code"] == "duplicate_symbols"
 
     from quantedge.backend.errors import BackendError
     from quantedge.backend.services.backtests import BacktestService
@@ -443,6 +529,14 @@ def test_portfolio_optimization_persistence_and_risk_route(backend, monkeypatch)
     assert risk.status_code == 200, risk.text
     assert risk.json()["portfolio_id"] == body["id"]
     assert risk.json()["annualized_volatility"] >= 0
+
+    other_user = register_and_login(client, "bob@example.com")
+    assert client.get(
+        f"/portfolios/{body['id']}", headers=auth(other_user)
+    ).status_code == 404
+    assert client.get(
+        f"/risk/{body['id']}", headers=auth(other_user)
+    ).status_code == 404
 
 
 def test_openapi_docs_are_available(backend) -> None:

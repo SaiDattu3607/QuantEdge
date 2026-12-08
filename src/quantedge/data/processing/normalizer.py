@@ -72,8 +72,10 @@ def normalize_raw_data(
             f"Provider data is missing required market columns: {', '.join(missing)}"
         )
 
-    dates = pd.to_datetime(result["date"], errors="coerce", utc=True)
-    result["date"] = dates.dt.tz_convert(None).dt.normalize()
+    dates = pd.to_datetime(result["date"], errors="coerce")
+    if isinstance(dates.dtype, pd.DatetimeTZDtype):
+        dates = dates.dt.tz_localize(None)
+    result["date"] = dates.dt.normalize()
     result["symbol"] = canonical_symbol
     result["exchange"] = exchange.upper()
     result["timeframe"] = timeframe

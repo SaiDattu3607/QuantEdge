@@ -99,6 +99,7 @@ class BacktestEngine:
         process = context.Process(target=_worker_entry, args=(sender, payload))
         process.start()
         sender.close()
+        response_received = False
         try:
             if not receiver.poll(config.worker_timeout_seconds):
                 process.terminate()
@@ -107,6 +108,7 @@ class BacktestEngine:
                     "Strategy worker exceeded worker_timeout_seconds."
                 )
             response = json.loads(receiver.recv_bytes().decode("utf-8"))
+            response_received = True
         finally:
             receiver.close()
             if process.is_alive():
@@ -114,7 +116,8 @@ class BacktestEngine:
                 if process.is_alive():
                     process.terminate()
                     process.join()
-        if process.exitcode not in (0, None):
+        # A complete result is sent before shutdown; cleanup cannot invalidate it.
+        if process.exitcode not in (0, None) and not response_received:
             raise BacktestExecutionError(
                 f"Strategy worker exited with code {process.exitcode}."
             )

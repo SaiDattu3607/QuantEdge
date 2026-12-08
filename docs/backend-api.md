@@ -82,6 +82,11 @@ application errors use a structured `error` response. Backtest results and
 failure status are persisted in SQL; Redis/Celery transports the task rather
 than serving as the source of truth for results.
 
+Late acknowledgements and a Redis visibility timeout longer than the hard task
+limit allow lost-worker tasks to be redelivered; a redelivered task can resume
+a run whose database status is still `running`. Validate this behavior against
+the configured Redis broker before relying on it in production.
+
 ## Backtest safety and limitations
 
 The API accepts only strategy identifiers registered as built-ins and does

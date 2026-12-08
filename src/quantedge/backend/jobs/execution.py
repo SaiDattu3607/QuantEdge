@@ -33,6 +33,7 @@ def execute_backtest(
     *,
     session_factory: sessionmaker[Session] | None = None,
     settings: Settings | None = None,
+    allow_recovery: bool = False,
 ) -> None:
     """Run one persisted request; failures are stored without exposing traces."""
     settings = settings or Settings.from_environment()
@@ -47,7 +48,9 @@ def execute_backtest(
         return
 
     try:
-        run_data = _mark_running(run_id, session_factory)
+        run_data = _mark_running(
+            run_id, session_factory, allow_recovery=allow_recovery
+        )
         if run_data is None:
             return
         data = get_multiple_stocks(
@@ -76,14 +79,19 @@ def execute_backtest(
 
 
 def _mark_running(
-    run_id: UUID, session_factory: sessionmaker[Session]
+    run_id: UUID,
+    session_factory: sessionmaker[Session],
+    *,
+    allow_recovery: bool = False,
 ) -> dict[str, Any] | None:
     with session_factory() as session:
         run = session.get(BacktestRun, run_id)
         if run is None:
             logger.error("Backtest run %s does not exist.", run_id)
             return None
-        if run.status != "queued":
+        if run.status != "queued" and not (
+            allow_recovery and run.status == "running"
+        ):
             return None
         version = session.get(StrategyVersion, run.strategy_version_id)
         if version is None:

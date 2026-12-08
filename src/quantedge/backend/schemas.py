@@ -14,6 +14,13 @@ class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+def _non_blank_name(value: str) -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("name must contain a non-whitespace character.")
+    return normalized
+
+
 class UserCreate(APIModel):
     email: EmailStr
     password: SecretStr = Field(min_length=12, max_length=128)
@@ -41,6 +48,11 @@ class TokenRead(BaseModel):
 class ProjectCreate(APIModel):
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, value: str) -> str:
+        return _non_blank_name(value)
 
 
 class ProjectRead(BaseModel):
@@ -79,6 +91,11 @@ class StrategyCreate(APIModel):
     ]
     version: str = Field(min_length=1, max_length=64)
     parameters: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, value: str) -> str:
+        return _non_blank_name(value)
 
     @field_validator("parameters")
     @classmethod
@@ -208,6 +225,11 @@ class PortfolioOptimizeRequest(APIModel):
     max_weight: float | dict[str, float] = 1.0
     risk_free_rate: float = Field(default=0.0, gt=-1)
     periods_per_year: int = Field(default=252, ge=1)
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, value: str) -> str:
+        return _non_blank_name(value)
 
     @field_validator("symbols")
     @classmethod

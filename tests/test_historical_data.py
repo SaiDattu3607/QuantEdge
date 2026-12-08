@@ -85,6 +85,38 @@ def test_validation_rejects_incorrect_column_types() -> None:
     )
 
 
+def test_validation_rejects_non_finite_market_values() -> None:
+    data = normalized_frame()
+    data.loc[1, "close"] = np.inf
+    data["volume"] = data["volume"].astype(float)
+    data.loc[1, "volume"] = np.inf
+
+    report = validate_market_data(data)
+
+    assert not report.is_valid
+    non_finite = [issue for issue in report.errors if issue.code == "non_finite_values"]
+    assert any("'close'" in issue.message and issue.rows == (1,) for issue in non_finite)
+    assert any("'volume'" in issue.message and issue.rows == (1,) for issue in non_finite)
+
+
+def test_validation_reports_row_positions_for_non_integer_indexes() -> None:
+    data = normalized_frame()
+    data.index = ["first-row", "second-row"]
+    data.loc["second-row", "open"] = -1.0
+    data.loc["second-row", "date"] = data.loc["first-row", "date"]
+
+    report = validate_market_data(data)
+
+    assert any(
+        issue.code == "duplicate_timestamps" and issue.rows == (0, 1)
+        for issue in report.errors
+    )
+    assert any(
+        issue.code == "invalid_prices" and issue.rows == (1,)
+        for issue in report.errors
+    )
+
+
 def test_validation_warns_on_unexpected_adjusted_price_movement() -> None:
     data = normalized_frame()
     data.loc[1, "adj_close"] = data.loc[0, "adj_close"] * 2
@@ -106,6 +138,18 @@ def test_processing_keeps_raw_prices_and_calculates_adjusted_prices() -> None:
     assert processed.loc[0, "adj_close"] == 101.0
     assert processed.loc[0, "adjusted_close"] == 101.0
     assert processed.loc[0, "adjusted_open"] == pytest.approx(100.0 * 101 / 102)
+
+
+def test_normalization_preserves_exchange_local_session_dates() -> None:
+    source = provider_frame()
+    source.index = source.index.tz_localize("Asia/Kolkata")
+
+    normalized = normalize_raw_data(source, "RELIANCE.NS")
+
+    assert normalized["date"].dt.date.tolist() == [
+        date(2024, 1, 2),
+        date(2024, 1, 3),
+    ]
 
 
 def test_storage_access_filters_dates_and_round_trips_parquet(tmp_path) -> None:

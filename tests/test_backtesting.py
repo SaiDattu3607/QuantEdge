@@ -479,3 +479,83 @@ def test_worker_reports_strategy_exception_to_caller() -> None:
             ),
             make_config(worker_timeout_seconds=20),
         )
+
+
+def test_complete_worker_response_survives_nonzero_shutdown(monkeypatch) -> None:
+    import quantedge.backtesting.engine as engine_module
+
+    class Receiver:
+        payload: bytes | None = None
+
+        def poll(self, _timeout: float) -> bool:
+            return self.payload is not None
+
+        def recv_bytes(self) -> bytes:
+            assert self.payload is not None
+            return self.payload
+
+        def close(self) -> None:
+            pass
+
+    class Sender:
+        def __init__(self, receiver: Receiver) -> None:
+            self.receiver = receiver
+
+        def send_bytes(self, payload: bytes) -> None:
+            self.receiver.payload = payload
+
+        def close(self) -> None:
+            pass
+
+    class Process:
+        exitcode: int | None = None
+
+        def __init__(self, target, args) -> None:
+            self.target = target
+            self.args = args
+            self.alive = True
+
+        def start(self) -> None:
+            self.target(*self.args)
+
+        def is_alive(self) -> bool:
+            return self.alive
+
+        def join(self, timeout: float | None = None) -> None:
+            if timeout is None:
+                self.alive = False
+                self.exitcode = 0
+
+        def terminate(self) -> None:
+            self.alive = False
+            self.exitcode = -15
+
+    class Context:
+        def Pipe(self, *, duplex: bool) -> tuple[Receiver, Sender]:
+            assert duplex is False
+            receiver = Receiver()
+            return receiver, Sender(receiver)
+
+        def Process(self, *, target, args) -> Process:
+            return Process(target, args)
+
+    def completed_worker(connection: Sender, _request: bytes) -> None:
+        connection.send_bytes(b'{"status":"ok","result":{}}')
+
+    expected_result = object()
+    monkeypatch.setattr(engine_module.multiprocessing, "get_context", lambda _: Context())
+    monkeypatch.setattr(engine_module, "_worker_entry", completed_worker)
+    monkeypatch.setattr(engine_module, "_result_from_payload", lambda _: expected_result)
+
+    result = BacktestEngine().run(
+        make_data(),
+        StrategySpec(
+            identifier="shutdown-check",
+            version="1",
+            module="tests.backtest_fixtures",
+            class_name="ProcessCheckingStrategy",
+        ),
+        make_config(),
+    )
+
+    assert result is expected_result

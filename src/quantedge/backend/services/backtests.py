@@ -28,9 +28,15 @@ class BacktestService:
         if version is None:
             raise BackendError(404, "strategy_version_not_found", "Strategy version not found.")
         try:
-            symbols = list(dict.fromkeys(normalize_symbol(symbol) for symbol in request.symbols))
+            symbols = [normalize_symbol(symbol) for symbol in request.symbols]
         except ValueError as exc:
             raise BackendError(422, "invalid_symbol", "One or more symbols are not supported.") from exc
+        if len(set(symbols)) != len(symbols):
+            raise BackendError(
+                422,
+                "duplicate_symbols",
+                "Symbols must be unique after normalization.",
+            )
 
         run = BacktestRun(
             id=uuid4(),

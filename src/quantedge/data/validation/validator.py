@@ -6,6 +6,7 @@ from typing import Literal
 
 import pandas as pd
 from pandas.api.types import is_datetime64_any_dtype, is_numeric_dtype
+import numpy as np
 
 
 REQUIRED_COLUMNS = (
@@ -125,13 +126,17 @@ def validate_market_data(
             ValidationIssue(
                 "duplicate_timestamps",
                 f"{int(duplicated.sum())} row(s) have duplicate daily timestamps.",
-                rows=tuple(int(index) for index in data.index[duplicated]),
+                rows=_row_positions(duplicated),
             )
         )
 
     numeric_columns = (*PRICE_COLUMNS, "volume")
     for column in numeric_columns:
-        if not is_numeric_dtype(data[column]):
+        if (
+            not is_numeric_dtype(data[column])
+            or pd.api.types.is_bool_dtype(data[column])
+            or pd.api.types.is_complex_dtype(data[column])
+        ):
             issues.append(
                 ValidationIssue(
                     "invalid_dtype",
@@ -140,6 +145,20 @@ def validate_market_data(
                 )
             )
             continue
+        values = data[column].to_numpy(dtype=float, na_value=np.nan)
+        non_finite = ~np.isfinite(values) & data[column].notna().to_numpy()
+        if non_finite.any():
+            issues.append(
+                ValidationIssue(
+                    "non_finite_values",
+                    f"Column {column!r} contains non-finite numeric values.",
+                    rows=tuple(
+                        position
+                        for position, invalid in enumerate(non_finite)
+                        if invalid
+                    ),
+                )
+            )
         if column in PRICE_COLUMNS:
             invalid_prices = data[column].notna() & (data[column] <= 0)
             if invalid_prices.any():
@@ -147,9 +166,7 @@ def validate_market_data(
                     ValidationIssue(
                         "invalid_prices",
                         f"Column {column!r} contains non-positive prices.",
-                        rows=tuple(
-                            int(index) for index in data.index[invalid_prices]
-                        ),
+                        rows=_row_positions(invalid_prices),
                     )
                 )
         else:
@@ -161,9 +178,7 @@ def validate_market_data(
                     ValidationIssue(
                         "invalid_volume",
                         "Volume must contain non-negative whole-number share counts.",
-                        rows=tuple(
-                            int(index) for index in data.index[invalid_volume]
-                        ),
+                        rows=_row_positions(invalid_volume),
                     )
                 )
 
@@ -177,7 +192,7 @@ def validate_market_data(
                 ValidationIssue(
                     "invalid_ohlc_relationship",
                     "One or more bars violate high >= open/close/low >= low.",
-                    rows=tuple(int(index) for index in data.index[logical_bars]),
+                    rows=_row_positions(logical_bars),
                 )
             )
 
@@ -198,3 +213,11 @@ def validate_market_data(
                 )
             )
     return ValidationReport(tuple(issues))
+
+
+def _row_positions(mask: pd.Series) -> tuple[int, ...]:
+    return tuple(
+        position
+        for position, selected in enumerate(mask.to_numpy())
+        if selected
+    )

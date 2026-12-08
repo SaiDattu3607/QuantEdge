@@ -14,8 +14,15 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-The existing pinned environment can also be installed from `requirements.txt`;
-the editable install above declares the runtime dependencies for this package.
+Alternatively, install the package and development dependencies from the
+requirements file:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+`requirements.txt` delegates to the dependency declarations in `pyproject.toml`
+so the backend, data, research, and test dependencies stay in sync.
 
 ## Download historical data
 
@@ -76,3 +83,11 @@ backtest-job, and portfolio endpoints backed by SQLAlchemy. It uses PostgreSQL
 and Redis/Celery for deployment, with SQLite and mocked jobs for offline tests.
 See [docs/backend-api.md](docs/backend-api.md) for configuration, migrations,
 API usage, and service startup instructions.
+
+## Frontend
+
+The React and TypeScript application is in [frontend/](frontend/), uses the
+existing API through a Vite development proxy, and includes Monaco Editor and
+Plotly charts. Run `npm ci` and `npm run dev` from that folder; see
+[frontend/README.md](frontend/README.md) for configuration and current API
+capability limits.
